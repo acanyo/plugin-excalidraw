@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NodeViewWrapper, nodeViewProps } from '@halo-dev/richtext-editor'
-import { ref, onMounted, onBeforeUnmount, watch, computed, Teleport } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch, computed } from 'vue'
 import { VButton, Toast } from '@halo-dev/components'
 import ExcalidrawEditor from './ExcalidrawEditor.vue'
 import { excalidrawCoreApiClient, apiExcalidrawCoreApiClient } from '../api'
@@ -9,13 +9,12 @@ const props = defineProps(nodeViewProps)
 
 const showEditor = ref(false)
 const drawingData = ref<string | null>(null)
-const previewContent = ref<string | null>(null)  // SVG 字符串或 PNG base64
-const previewUrl = ref<string | null>(null)      // 附件库 URL
-const previewFormat = ref<'svg' | 'png'>('svg')  // 预览格式
-const previewAttachmentName = ref<string | null>(null)  // 附件 metadata.name
+const previewContent = ref<string | null>(null) // SVG 字符串或 PNG base64
+const previewUrl = ref<string | null>(null) // 附件库 URL
+const previewFormat = ref<'svg' | 'png'>('svg') // 预览格式
+const previewAttachmentName = ref<string | null>(null) // 附件 metadata.name
 const isLoading = ref(false)
 const isSaving = ref(false)
-const editorRef = ref<InstanceType<typeof ExcalidrawEditor> | null>(null)
 const isExistingDrawing = ref(false)
 const libraryItems = ref<any[]>([])
 const libraryPage = ref(1)
@@ -41,7 +40,8 @@ const fontCache = new Map<string, string>()
 const drawingName = computed(() => props.node.attrs.drawingName)
 const selected = computed(() => props.selected)
 
-const FONT_CDN_BASE = 'https://cdn.jsdmirror.com/npm/@excalidraw/excalidraw@0.17.6/dist/excalidraw-assets/'
+const FONT_CDN_BASE =
+  'https://cdn.jsdmirror.com/npm/@excalidraw/excalidraw@0.17.6/dist/excalidraw-assets/'
 const FONT_FILES: Record<string, string> = {
   Virgil: 'Virgil.woff2',
   Cascadia: 'Cascadia.woff2',
@@ -50,7 +50,7 @@ const FONT_FILES: Record<string, string> = {
 
 const embedFontsInSvg = async (svgString: string): Promise<string> => {
   const usedFonts = Object.keys(FONT_FILES).filter(
-    (font) => svgString.includes(`"${font}"`) || svgString.includes(`'${font}'`)
+    (font) => svgString.includes(`"${font}"`) || svgString.includes(`'${font}'`),
   )
   if (usedFonts.length === 0) return svgString
 
@@ -73,14 +73,14 @@ const embedFontsInSvg = async (svgString: string): Promise<string> => {
       } catch {
         return null
       }
-    })
+    }),
   )
 
   let result = svgString
   fontData.filter(Boolean).forEach(({ fontName, base64 }: any) => {
     const regex = new RegExp(
       `(@font-face\\s*\\{[^}]*font-family:\\s*["']?${fontName}["']?[^}]*src:\\s*)url\\([^)]+\\)`,
-      'g'
+      'g',
     )
     result = result.replace(regex, `$1url("${base64}")`)
   })
@@ -103,7 +103,10 @@ const handleFooterSave = () => {
 
 const handleClick = (e: MouseEvent) => {
   e.stopPropagation()
-  props.editor.commands.setNodeSelection(props.getPos())
+  const pos = props.getPos()
+  if (typeof pos === 'number') {
+    props.editor.commands.setNodeSelection(pos)
+  }
 }
 
 const handleDblClick = (e: MouseEvent) => {
@@ -136,15 +139,13 @@ onBeforeUnmount(() => {
 
 const handleSave = async (data: { elements: any[]; appState: any; files: any }) => {
   if (isSaving.value) return
-  
+
   isSaving.value = true
   try {
-    // 使用 Excalidraw 内置的序列化函数导出标准格式
     const { serializeAsJSON } = await import('@excalidraw/excalidraw')
     const jsonData = serializeAsJSON(data.elements, data.appState, data.files || {}, 'local')
     drawingData.value = jsonData
 
-    // 根据格式设置导出 SVG 或 PNG
     let content: string
     if (previewFormat.value === 'png') {
       const { exportToBlob } = await import('@excalidraw/excalidraw')
@@ -158,7 +159,11 @@ const handleSave = async (data: { elements: any[]; appState: any; files: any }) 
         exportPadding: 10,
         mimeType: 'image/png',
         quality: 1,
-        getDimensions: (width: number, height: number) => ({ width: width * 3, height: height * 3, scale: 3 }),
+        getDimensions: (width: number, height: number) => ({
+          width: width * 3,
+          height: height * 3,
+          scale: 3,
+        }),
       })
       content = await blobToBase64(blob)
     } else {
@@ -175,7 +180,7 @@ const handleSave = async (data: { elements: any[]; appState: any; files: any }) 
       })
       content = await embedFontsInSvg(svg.outerHTML)
     }
-    
+
     previewContent.value = content
 
     if (!drawingName.value) {
@@ -209,16 +214,20 @@ const blobToBase64 = (blob: Blob): Promise<string> => {
 const confirmFileName = async () => {
   const name = inputFileName.value.trim() || `drawing-${Date.now()}`
   closeNameDialog()
-  
+
   isSaving.value = true
   try {
     if (pendingSaveData.value) {
-      await saveDrawingWithName(name, pendingSaveData.value.jsonData, pendingSaveData.value.previewContent)
-      
+      await saveDrawingWithName(
+        name,
+        pendingSaveData.value.jsonData,
+        pendingSaveData.value.previewContent,
+      )
+
       if (pendingUpload.value) {
         await doUploadToAttachment(name, pendingSaveData.value.jsonData)
       }
-      
+
       pendingSaveData.value = null
       closeEditor()
     }
@@ -237,22 +246,21 @@ const cancelNameModal = () => {
 }
 
 const saveDrawingWithName = async (name: string, jsonData: string, content: string) => {
-  // 上传预览图到附件库
   const uploadResult = await uploadPreviewToAttachment(name, content)
-  
+
   const drawingPayload: any = {
     apiVersion: 'excalidraw.xhhao.com/v1alpha1',
     kind: 'Drawing',
     metadata: { name },
-    spec: { 
-      displayName: name, 
-      data: jsonData, 
+    spec: {
+      displayName: name,
+      data: jsonData,
       previewUrl: uploadResult.url,
       previewFormat: previewFormat.value,
-      previewAttachmentName: uploadResult.attachmentName
+      previewAttachmentName: uploadResult.attachmentName,
     },
   }
-  
+
   await excalidrawCoreApiClient.createDrawing({ drawing: drawingPayload })
   previewUrl.value = uploadResult.url
   previewAttachmentName.value = uploadResult.attachmentName
@@ -265,35 +273,34 @@ const saveDrawing = async (jsonData: string, content: string) => {
   const name = drawingName.value!
   const isNewDrawing = !isExistingDrawing.value
 
-  // 上传预览图到附件库
   const uploadResult = await uploadPreviewToAttachment(name, content)
 
   const drawingPayload: any = {
     apiVersion: 'excalidraw.xhhao.com/v1alpha1',
     kind: 'Drawing',
     metadata: { name },
-    spec: { 
-      displayName: name, 
-      data: jsonData, 
+    spec: {
+      displayName: name,
+      data: jsonData,
       previewUrl: uploadResult.url,
       previewFormat: previewFormat.value,
-      previewAttachmentName: uploadResult.attachmentName
+      previewAttachmentName: uploadResult.attachmentName,
     },
   }
   if (isExistingDrawing.value) {
     try {
       const { data: existing } = await excalidrawCoreApiClient.getDrawing({ name })
       drawingPayload.metadata = existing.metadata
-      drawingPayload.spec = { 
-        ...existing.spec, 
-        displayName: name, 
-        data: jsonData, 
+      drawingPayload.spec = {
+        ...existing.spec,
+        displayName: name,
+        data: jsonData,
         previewUrl: uploadResult.url,
         previewFormat: previewFormat.value,
-        previewAttachmentName: uploadResult.attachmentName
+        previewAttachmentName: uploadResult.attachmentName,
       }
       await excalidrawCoreApiClient.updateDrawing({ name, drawing: drawingPayload })
-    } catch (e) {
+    } catch {
       await excalidrawCoreApiClient.createDrawing({ drawing: drawingPayload })
       isExistingDrawing.value = true
     }
@@ -309,17 +316,19 @@ const saveDrawing = async (jsonData: string, content: string) => {
   }
 }
 
-// 上传预览图到附件库
-const uploadPreviewToAttachment = async (fileName: string, content: string): Promise<{ url: string; attachmentName: string | null }> => {
+const uploadPreviewToAttachment = async (
+  fileName: string,
+  content: string,
+): Promise<{ url: string; attachmentName: string | null }> => {
   try {
     const { data } = await apiExcalidrawCoreApiClient.uploadPreviewImage({
-      uploadPreviewRequest: { 
-        fileName, 
-        content, 
+      uploadPreviewRequest: {
+        fileName,
+        content,
         format: previewFormat.value,
         userName: '',
-        oldAttachmentName: previewAttachmentName.value || ''
-      }
+        oldAttachmentName: previewAttachmentName.value || '',
+      },
     })
     if (data.url && data.url !== '未配置存储策略') {
       return { url: data.url, attachmentName: data.attachmentName || null }
@@ -335,7 +344,7 @@ const isUploading = ref(false)
 
 const doUploadToAttachment = async (fileName: string, jsonContent: string) => {
   const { data } = await apiExcalidrawCoreApiClient.uploadExcalidrawFile({
-    uploadRequest: { fileName, jsonContent, userName: '' }
+    uploadRequest: { fileName, jsonContent, userName: '' },
   })
   if (data.url === 'ok') {
     Toast.success('已保存到附件库')
@@ -348,19 +357,22 @@ const doUploadToAttachment = async (fileName: string, jsonContent: string) => {
 
 const uploadToAttachment = async () => {
   if (isUploading.value) return
-  
+
   if (!drawingName.value || !drawingData.value) {
     if (!drawingData.value) {
       Toast.warning('请先保存绘图')
       return
     }
-    pendingSaveData.value = { jsonData: drawingData.value, previewContent: previewContent.value || '' }
+    pendingSaveData.value = {
+      jsonData: drawingData.value,
+      previewContent: previewContent.value || '',
+    }
     pendingUpload.value = true
     inputFileName.value = ''
     showNameDialog()
     return
   }
-  
+
   isUploading.value = true
   try {
     await doUploadToAttachment(drawingName.value, drawingData.value)
@@ -381,7 +393,7 @@ const loadDrawing = async () => {
     if (drawing.spec?.data) {
       drawingData.value = drawing.spec.data
       isExistingDrawing.value = true
-      
+
       if (drawing.spec.previewUrl) {
         previewUrl.value = drawing.spec.previewUrl
         previewFormat.value = (drawing.spec.previewFormat as 'svg' | 'png') || 'svg'
@@ -398,28 +410,6 @@ const loadDrawing = async () => {
   }
 }
 
-const generatePreview = async (jsonData: string) => {
-  try {
-    const data = JSON.parse(jsonData)
-    const { exportToSvg } = await import('@excalidraw/excalidraw')
-    const svg = await exportToSvg({
-      elements: data.elements || [],
-      appState: {
-        ...(data.appState || {}),
-        exportWithDarkMode: false,
-        exportEmbedScene: true,
-      },
-      files: data.files || null,
-      exportPadding: 10,
-    })
-    const embeddedSvg = await embedFontsInSvg(svg.outerHTML)
-    previewContent.value = embeddedSvg
-  } catch (error) {
-    console.error('生成预览失败:', error)
-  }
-}
-
-// 获取预览格式设置
 const fetchPreviewFormat = async () => {
   try {
     const { data } = await apiExcalidrawCoreApiClient.getPreviewFormat()
@@ -443,11 +433,11 @@ const loadLibraryItems = async (page = 1) => {
       .filter((drawing: any) => drawing.spec?.data)
       .map((drawing: any) => {
         try {
-          const drawingData = JSON.parse(drawing.spec.data)
+          const parsedData = JSON.parse(drawing.spec.data)
           return {
             id: drawing.metadata?.name,
             status: 'published',
-            elements: drawingData.elements || [],
+            elements: parsedData.elements || [],
             created: new Date(drawing.metadata?.creationTimestamp || Date.now()).getTime(),
           }
         } catch {
@@ -529,22 +519,39 @@ watch(
           />
           <div class="excalidraw-floating-buttons">
             <VButton :disabled="isSaving" @click="closeEditor">取消</VButton>
-            <VButton 
-              type="default" 
-              :loading="isUploading" 
-              :disabled="isSaving || isUploading" 
+            <VButton
+              color="default"
+              :loading="isUploading"
+              :disabled="isSaving || isUploading"
               @click="uploadToAttachment"
             >
               保存到附件
             </VButton>
-            <VButton type="secondary" class="save-btn" :loading="isSaving" :disabled="isSaving" @click="handleFooterSave">
+            <VButton
+              color="secondary"
+              :loading="isSaving"
+              :disabled="isSaving"
+              @click="handleFooterSave"
+            >
               {{ isSaving ? '保存中...' : '保存' }}
             </VButton>
           </div>
           <div class="library-pagination">
-            <VButton size="sm" :disabled="libraryPage <= 1" @click="loadLibraryItems(libraryPage - 1)">‹</VButton>
+            <VButton
+              size="sm"
+              :disabled="libraryPage <= 1"
+              @click="loadLibraryItems(libraryPage - 1)"
+            >
+              ‹
+            </VButton>
             <span class="page-info">素材 {{ libraryPage }}/{{ libraryTotalPages }}</span>
-            <VButton size="sm" :disabled="libraryPage >= libraryTotalPages" @click="loadLibraryItems(libraryPage + 1)">›</VButton>
+            <VButton
+              size="sm"
+              :disabled="libraryPage >= libraryTotalPages"
+              @click="loadLibraryItems(libraryPage + 1)"
+            >
+              ›
+            </VButton>
           </div>
         </div>
       </div>
@@ -554,7 +561,7 @@ watch(
       <dialog ref="nameDialogRef" class="name-dialog" @close="cancelNameModal">
         <div class="name-dialog-header">
           <h3>输入绘图名称</h3>
-          <button class="close-btn" @click="cancelNameModal">×</button>
+          <button type="button" class="close-btn" @click="cancelNameModal">×</button>
         </div>
         <div class="name-dialog-content">
           <p class="name-dialog-hint">请输入绘图名称，留空将自动生成</p>
@@ -568,8 +575,13 @@ watch(
           />
         </div>
         <div class="name-dialog-footer">
-          <button class="dialog-btn cancel-btn" @click="cancelNameModal">取消</button>
-          <button class="dialog-btn confirm-btn" :disabled="isSaving" @click="confirmFileName">
+          <button type="button" class="dialog-btn cancel-btn" @click="cancelNameModal">取消</button>
+          <button
+            type="button"
+            class="dialog-btn confirm-btn"
+            :disabled="isSaving"
+            @click="confirmFileName"
+          >
             {{ isSaving ? '保存中...' : '确定' }}
           </button>
         </div>
@@ -579,327 +591,326 @@ watch(
 </template>
 
 <style lang="scss" scoped>
-.excalidraw-node-wrapper {
-  width: 100%;
-  margin: 1rem 0;
-}
-
-.excalidraw-container {
-  border: 2px dashed #e5e7eb;
-  border-radius: 8px;
-  overflow: hidden;
-  background: #fafafa;
-  position: relative;
-  min-height: 200px;
-  cursor: pointer;
-  transition: all 0.2s;
-
-  &:hover {
-    border-color: #d1d5db;
-  }
-}
-
-.excalidraw-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  min-height: 200px;
-  color: #9ca3af;
-}
-
-.excalidraw-preview {
-  width: 100%;
-  height: 100%;
-  position: relative;
-  overflow: hidden;
-
-  .preview-image {
+@layer halo-plugins.excalidraw {
+  .excalidraw-node-wrapper {
     width: 100%;
-    max-height: 500px;
-    display: block;
-    object-fit: contain;
-    padding: 1rem;
-    box-sizing: border-box;
+    margin: 1rem 0;
+
+    &.is-selected .excalidraw-container {
+      border-color: var(--ui-color-primary);
+    }
   }
 
-  .svg-container {
-    width: 100%;
+  .excalidraw-container {
+    border: 2px dashed var(--ui-color-border);
+    border-radius: var(--ui-radius-lg);
+    overflow: hidden;
+    background: var(--ui-color-surface-subtle);
+    position: relative;
     min-height: 200px;
-    max-height: 500px;
+    cursor: pointer;
+    transition:
+      border-color 0.2s,
+      background-color 0.2s;
+
+    &:hover {
+      border-color: var(--ui-color-border-strong);
+    }
+  }
+
+  .excalidraw-loading {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 1rem;
-    box-sizing: border-box;
+    height: 100%;
+    min-height: 200px;
+    color: var(--ui-color-foreground-muted);
+  }
 
-    :deep(svg) {
-      max-width: 100%;
-      max-height: 100%;
-      width: auto;
-      height: auto;
+  .excalidraw-preview {
+    width: 100%;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+
+    .preview-image {
+      width: 100%;
+      max-height: 500px;
       display: block;
       object-fit: contain;
+      padding: 1rem;
+      box-sizing: border-box;
+    }
+
+    .svg-container {
+      width: 100%;
+      min-height: 200px;
+      max-height: 500px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      box-sizing: border-box;
+
+      :deep(svg) {
+        max-width: 100%;
+        max-height: 100%;
+        width: auto;
+        height: auto;
+        display: block;
+        object-fit: contain;
+      }
+    }
+
+    .preview-hint {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 8px;
+      background: linear-gradient(transparent, var(--ui-color-scrim-strong));
+      color: var(--ui-color-foreground-inverse);
+      font-size: 12px;
+      text-align: center;
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+
+    &:hover .preview-hint {
+      opacity: 1;
     }
   }
 
-  .preview-hint {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    padding: 8px;
-    background: linear-gradient(transparent, rgba(0, 0, 0, 0.6));
-    color: white;
-    font-size: 12px;
-    text-align: center;
-    opacity: 0;
-    transition: opacity 0.2s;
-  }
-
-  &:hover .preview-hint {
-    opacity: 1;
-  }
-}
-
-.excalidraw-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  min-height: 200px;
-  transition: all 0.2s;
-
-  &:hover {
-    background: #f3f4f6;
-  }
-
-  .empty-content {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.75rem;
-    color: #9ca3af;
-
-    svg {
-      opacity: 0.5;
-    }
-
-    span {
-      font-size: 0.875rem;
-    }
-  }
-}
-</style>
-
-<style lang="scss">
-.excalidraw-fullscreen-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 9999;
-  background: #fff;
-}
-
-.excalidraw-fullscreen-container {
-  width: 100%;
-  height: 100%;
-  position: relative;
-}
-
-/* 浮动按钮样式*/
-.excalidraw-floating-buttons {
-  position: absolute;
-  top: 16px;
-  right: 106px;
-  display: flex;
-  gap: 8px;
-  z-index: 4;
-  align-items: center;
-  
-  .save-btn {
-    background: #1f2937 !important;
-    color: #fff !important;
-    border-color: #1f2937 !important;
-
-    &:hover {
-      background: #374151 !important;
-      border-color: #374151 !important;
-    }
-  }
-}
-
-/* 素材库分页控件 - 左下角 */
-.library-pagination {
-  position: fixed;
-  bottom: 60px;
-  left: 16px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: #fff;
-  padding: 8px 12px;
-  border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
-  z-index: 10000;
-  
-  .page-info {
-    font-size: 12px;
-    color: #6b7280;
-    min-width: 70px;
-    text-align: center;
-  }
-}
-
-</style>
-<style lang="scss">
-.name-dialog {
-  border: none;
-  border-radius: 16px;
-  padding: 0;
-  box-shadow: 
-    0 0 0 1px rgba(0, 0, 0, 0.05),
-    0 10px 15px -3px rgba(0, 0, 0, 0.1),
-    0 25px 50px -12px rgba(0, 0, 0, 0.25);
-  max-width: 420px;
-  width: 90%;
-  overflow: hidden;
-
-  &::backdrop {
-    background: rgba(17, 24, 39, 0.6);
-    backdrop-filter: blur(4px);
-  }
-}
-
-.name-dialog-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px 24px 16px;
-
-  h3 {
-    margin: 0;
-    font-size: 18px;
-    font-weight: 600;
-    color: #111827;
-    letter-spacing: -0.025em;
-  }
-
-  .close-btn {
-    background: none;
-    border: none;
-    font-size: 24px;
-    line-height: 1;
-    color: #9ca3af;
-    cursor: pointer;
-    padding: 4px;
-    border-radius: 6px;
+  .excalidraw-empty {
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.15s;
+    height: 100%;
+    min-height: 200px;
+    transition: background-color 0.2s;
 
     &:hover {
-      background: #f3f4f6;
-      color: #4b5563;
+      background: var(--ui-color-surface-hover);
+    }
+
+    .empty-content {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+      color: var(--ui-color-foreground-muted);
+
+      svg {
+        opacity: 0.5;
+      }
+
+      span {
+        font-size: 0.875rem;
+      }
     }
   }
 }
+</style>
 
-.name-dialog-content {
-  padding: 0 24px 24px;
-}
-
-.name-dialog-hint {
-  margin: 0 0 16px;
-  color: #6b7280;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.name-input {
-  display: block;
-  width: 100%;
-  padding: 14px 16px;
-  border: 2px solid #e5e7eb;
-  border-radius: 12px;
-  font-size: 16px;
-  line-height: 1.5;
-  outline: none;
-  transition: all 0.2s ease;
-  box-sizing: border-box;
-  background: #fff;
-  color: #111827;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-
-  &:hover {
-    border-color: #6366f1;
+<style lang="scss">
+@layer halo-plugins.excalidraw {
+  .excalidraw-fullscreen-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 9999;
+    background: var(--ui-color-surface);
   }
 
-  &:focus {
-    border-color: #6366f1;
-    box-shadow: 
-      0 0 0 4px rgba(99, 102, 241, 0.15),
-      inset 0 1px 2px rgba(0, 0, 0, 0.05);
+  .excalidraw-fullscreen-container {
+    width: 100%;
+    height: 100%;
+    position: relative;
   }
 
-  &::placeholder {
-    color: #9ca3af;
-    font-weight: 400;
+  .excalidraw-floating-buttons {
+    position: absolute;
+    top: 16px;
+    right: 106px;
+    display: flex;
+    gap: 8px;
+    z-index: 4;
+    align-items: center;
   }
-}
 
-.name-dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 16px 24px;
-  background: #f9fafb;
-  border-top: 1px solid #e5e7eb;
-}
+  .library-pagination {
+    position: fixed;
+    bottom: 60px;
+    left: 16px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--ui-color-surface-elevated);
+    border: 1px solid var(--ui-color-border);
+    padding: 8px 12px;
+    border-radius: var(--ui-radius-lg);
+    box-shadow: var(--ui-shadow-md);
+    z-index: 10000;
 
-.dialog-btn {
-  padding: 10px 20px;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  line-height: 1.25;
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+    .page-info {
+      font-size: 12px;
+      color: var(--ui-color-foreground-muted);
+      min-width: 70px;
+      text-align: center;
+    }
   }
-}
 
-.cancel-btn {
-  background: #fff;
-  border: 1px solid #d1d5db;
-  color: #374151;
+  .name-dialog {
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--ui-radius-2xl);
+    padding: 0;
+    background: var(--ui-color-surface-elevated);
+    color: var(--ui-color-foreground);
+    box-shadow: var(--ui-shadow-2xl);
+    max-width: 420px;
+    width: 90%;
+    overflow: hidden;
 
-  &:hover:not(:disabled) {
-    background: #f3f4f6;
-    border-color: #9ca3af;
+    &::backdrop {
+      background: var(--ui-color-overlay);
+      backdrop-filter: blur(4px);
+    }
   }
-}
 
-.confirm-btn {
-  background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
-  border: none;
-  color: #fff;
-  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.3);
+  .name-dialog-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px 24px 16px;
 
-  &:hover:not(:disabled) {
-    background: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
-    box-shadow: 0 4px 12px rgba(79, 70, 229, 0.4);
-    transform: translateY(-1px);
+    h3 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--ui-color-foreground);
+      letter-spacing: -0.025em;
+    }
+
+    .close-btn {
+      background: none;
+      border: none;
+      font-size: 24px;
+      line-height: 1;
+      color: var(--ui-color-foreground-muted);
+      cursor: pointer;
+      padding: 4px;
+      border-radius: var(--ui-radius-md);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition:
+        background-color 0.15s,
+        color 0.15s;
+
+      &:hover {
+        background: var(--ui-color-surface-hover);
+        color: var(--ui-color-foreground);
+      }
+    }
   }
-  
-  &:active:not(:disabled) {
-    transform: translateY(0);
+
+  .name-dialog-content {
+    padding: 0 24px 24px;
+  }
+
+  .name-dialog-hint {
+    margin: 0 0 16px;
+    color: var(--ui-color-foreground-muted);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .name-input {
+    display: block;
+    width: 100%;
+    padding: 12px 14px;
+    border: 1.5px solid var(--ui-color-input);
+    border-radius: var(--ui-radius-xl);
+    font-size: 15px;
+    line-height: 1.5;
+    outline: none;
+    transition:
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
+    box-sizing: border-box;
+    background: var(--ui-color-surface);
+    color: var(--ui-color-foreground);
+    font-family: var(--ui-font-sans);
+
+    &:hover {
+      border-color: var(--ui-color-border-strong);
+    }
+
+    &:focus {
+      border-color: var(--ui-color-ring);
+      box-shadow: 0 0 0 var(--ui-focus-ring-width) var(--ui-color-primary-soft);
+    }
+
+    &::placeholder {
+      color: var(--ui-color-foreground-subtle);
+      font-weight: 400;
+    }
+  }
+
+  .name-dialog-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 16px 24px;
+    background: var(--ui-color-surface-subtle);
+    border-top: 1px solid var(--ui-color-border);
+  }
+
+  .dialog-btn {
+    padding: 8px 18px;
+    border-radius: var(--ui-radius-lg);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      box-shadow 0.15s ease;
+    line-height: 1.25;
+
+    &:disabled {
+      opacity: var(--ui-opacity-disabled);
+      cursor: not-allowed;
+    }
+  }
+
+  .cancel-btn {
+    background: var(--ui-color-surface);
+    border: 1px solid var(--ui-color-border-strong);
+    color: var(--ui-color-foreground-secondary);
+
+    &:hover:not(:disabled) {
+      background: var(--ui-color-surface-hover);
+      color: var(--ui-color-foreground);
+    }
+  }
+
+  .confirm-btn {
+    background: var(--ui-color-primary);
+    border: 1px solid transparent;
+    color: var(--ui-color-primary-foreground);
+    box-shadow: var(--ui-shadow-xs);
+
+    &:hover:not(:disabled) {
+      background: var(--ui-color-primary-hover);
+      box-shadow: var(--ui-shadow-sm);
+    }
+
+    &:active:not(:disabled) {
+      background: var(--ui-color-primary-active);
+    }
   }
 }
 </style>

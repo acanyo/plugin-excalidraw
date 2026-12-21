@@ -18,6 +18,6 @@ const handleClick = () => {
     :editor="editor"
     :icon="markRaw(MdiDraw)"
     title="Excalidraw"
-    @click="handleClick"
+    :action="handleClick"
   />
 </template>

@@ -1,4 +1,5 @@
 import {
+  deleteNode,
   type Editor,
   isActive,
   mergeAttributes,
@@ -13,7 +14,6 @@ import { markRaw } from 'vue'
 import MdiDraw from '~icons/mdi/draw'
 import MdiDeleteForeverOutline from '~icons/mdi/delete-forever-outline'
 import GameIconsSave from '~icons/game-icons/save'
-import { deleteNode } from '../utils/delete-node'
 
 declare module '@halo-dev/richtext-editor' {
   interface Commands<ReturnType> {
@@ -137,9 +137,6 @@ export const ExcalidrawNode = Node.create({
             },
           ],
         }
-      },
-      getDraggable() {
-        return true
       },
     }
   },

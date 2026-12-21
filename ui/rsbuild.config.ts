@@ -1,14 +1,14 @@
-import { rsbuildConfig } from '@halo-dev/ui-plugin-bundler-kit';
-import Icons from "unplugin-icons/rspack";
-import { pluginSass } from "@rsbuild/plugin-sass";
-import { pluginReact } from "@rsbuild/plugin-react";
-import type { RsbuildConfig } from "@rsbuild/core";
+import { rsbuildConfig } from '@halo-dev/ui-plugin-bundler-kit/rsbuild'
+import Icons from 'unplugin-icons/rspack'
+import { pluginSass } from '@rsbuild/plugin-sass'
+import { pluginReact } from '@rsbuild/plugin-react'
+import type { ConfigParams, RsbuildConfig } from '@rsbuild/core'
 
-export default rsbuildConfig({
+const config: (env: ConfigParams) => RsbuildConfig = rsbuildConfig({
   rsbuild: {
     resolve: {
       alias: {
-        "@": "./src",
+        '@': './src',
       },
     },
     source: {
@@ -19,8 +19,10 @@ export default rsbuildConfig({
     plugins: [pluginSass(), pluginReact()],
     tools: {
       rspack: {
-        plugins: [Icons({ compiler: "vue3" })],
+        plugins: [Icons({ compiler: 'vue3' })],
       },
     },
   },
-}) as RsbuildConfig
+})
+
+export default config
